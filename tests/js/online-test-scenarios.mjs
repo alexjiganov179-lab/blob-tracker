@@ -156,6 +156,12 @@ export async function testMp4Audio({ browser, port }) {
       expectedAudioCodec: 'aac',
       expectedVideoCodec: 'h264',
       expectedDuration: 2.0,
+      // The AAC encoder emits priming samples that the MP4 muxer does not
+      // trim with an edit list, so the container duration runs ~113 ms long
+      // even though the exported media is frame-accurate. The video track
+      // duration is asserted strictly via expectedVideoDuration below.
+      durationTolerance: 0.15,
+      expectedVideoDuration: 2.0,
       checkDecode: true,
     });
 

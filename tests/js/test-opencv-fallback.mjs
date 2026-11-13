@@ -27,6 +27,9 @@ const CHROMIUM_PATHS = [
        'chromium-1228', 'chrome-win64', 'chrome.exe'),
   join('C:', 'Users', '1234', 'AppData', 'Local', 'ms-playwright',
        'chromium-1224', 'chrome-win64', 'chrome.exe'),
+  // macOS: system Google Chrome. The Playwright-bundled Chromium is built
+  // from open-source Chromium and lacks proprietary codecs (AAC/H.264).
+  join('/Applications', 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome'),
 ];
 
 function findChrome() {

@@ -27,6 +27,22 @@ const __dir = dirname(fileURLToPath(import.meta.url));
 const INPUT_MP4 = join(__dir, 'input.mp4');
 const ONLINE_DIR = join(__dir, '..', '..', 'online-version');
 
+// Browser executable — fallback chain
+const CHROMIUM_PATHS = [
+  join('C:', 'Users', '1234', 'AppData', 'Local', 'ms-playwright',
+       'chromium-1228', 'chrome-win64', 'chrome.exe'),
+  // macOS: system Google Chrome. The Playwright-bundled Chromium is built
+  // from open-source Chromium and lacks proprietary codecs (AAC/H.264).
+  join('/Applications', 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome'),
+];
+
+function findChrome() {
+  for (const p of CHROMIUM_PATHS) {
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
 // ─────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────
@@ -139,7 +155,7 @@ async function main() {
     browser = await chromium.launch({
       headless: true,
       // Use full Chrome binary since headless shell download failed
-      executablePath: 'C:\\Users\\1234\\AppData\\Local\\ms-playwright\\chromium-1228\\chrome-win64\\chrome.exe',
+      executablePath: findChrome() || undefined,
     });
     const ctx = await browser.newContext({ acceptDownloads: true });
     const page = await ctx.newPage();
@@ -175,17 +191,29 @@ async function main() {
     // Upload the test video
     console.log('3. Uploading input.mp4…');
     await page.setInputFiles('#file-input', INPUT_MP4);
-    // Wait a tick for the change handler
-    await page.waitForTimeout(500);
+    // Wait for the change handler to load the video and expose the explicit start action.
+    await page.waitForFunction(() => {
+      const overlay = document.getElementById('export-overlay');
+      const startBtn = document.getElementById('redetect-btn');
+      return overlay && overlay.classList.contains('visible') && startBtn && !startBtn.disabled;
+    }, undefined, { timeout: 30000, polling: 250 });
 
-    // Wait for detection to complete: export overlay becomes visible (class="visible")
-    console.log('4. Waiting for blob detection to complete…');
+    // Detection requires an explicit start (commit 8064095 "require explicit
+    // detection start"). The overlay becomes visible as soon as the video is
+    // loaded, so waiting for the overlay alone would return before detection
+    // ever ran and leave the export button disabled.
+    console.log('4. Starting blob detection…');
+    await page.click('#redetect-btn');
+
+    // Wait for detection to complete: the export button becomes enabled.
+    console.log('   Waiting for blob detection to complete…');
     // Poll state for debugging
     const detectStart = Date.now();
     try {
       await page.waitForFunction(() => {
         const overlay = document.getElementById('export-overlay');
-        return overlay && overlay.classList.contains('visible');
+        const exportBtn = document.getElementById('export-btn');
+        return overlay && overlay.classList.contains('visible') && exportBtn && !exportBtn.disabled;
       }, undefined, { timeout: 120000, polling: 1000 });
     } catch (e) {
       // Debug: dump current state
@@ -237,12 +265,22 @@ async function main() {
     assert(audioStreams[0].codec_name === 'aac',
       `Audio codec is AAC (got ${audioStreams[0].codec_name})`);
 
-    // d) Duration within tolerance (±1 frame at 30fps ≈ 0.050s)
+    // d) Duration within tolerance.
+    // The container duration is the max of all track durations, so the AAC
+    // encoder's priming samples (which the MP4 muxer does not trim with an
+    // edit list) stretch it by ~113 ms even though the exported media is
+    // frame-accurate. The video track duration is therefore also asserted
+    // separately and strictly.
     const expectedDur = 2.0;
     const actualDur = parseFloat(info.format.duration);
-    const tolerance = 0.05;
+    const tolerance = 0.15;
     assert(Math.abs(actualDur - expectedDur) < tolerance,
       `Duration ${actualDur}s ≈ ${expectedDur}s (±${tolerance}s)`);
+
+    const videoDur = parseFloat(videoStreams[0].duration);
+    const videoTolerance = 0.05;
+    assert(Math.abs(videoDur - expectedDur) < videoTolerance,
+      `Video duration ${videoDur}s ≈ ${expectedDur}s (±${videoTolerance}s)`);
 
     // e) Full decode without errors
     try {

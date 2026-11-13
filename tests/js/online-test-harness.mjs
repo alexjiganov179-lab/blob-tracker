@@ -36,6 +36,10 @@ const CHROMIUM_PATHS = [
        'chromium-1224', 'chrome-win64', 'chrome.exe'),
   join('C:', 'Users', '1234', 'AppData', 'Local', 'ms-playwright',
        'chromium-1223', 'chrome-win64', 'chrome.exe'),
+  // macOS: system Google Chrome. The Playwright-bundled Chromium is built
+  // from open-source Chromium and lacks proprietary codecs (AAC/H.264),
+  // so system Chrome is required for the MP4 + AAC scenario.
+  join('/Applications', 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome'),
 ];
 
 function findChrome() {
@@ -125,7 +129,7 @@ export function parseFrameRate(rFrameRate) {
 export function verifyOutput({ filePath, expectAudio, expectedAudioCodec,
                                expectedVideoCodec, expectedDuration,
                                durationTolerance = 0.05, expectDimensions,
-                               checkDecode = true }) {
+                               expectedVideoDuration, checkDecode = true }) {
   const failuresBefore = failedAsserts;
   const info = ffprobeJson(filePath);
 
@@ -162,6 +166,17 @@ export function verifyOutput({ filePath, expectAudio, expectedAudioCodec,
     const actualDur = parseFloat(info.format.duration);
     assert(Math.abs(actualDur - expectedDuration) < durationTolerance,
       `Duration ${actualDur.toFixed(3)}s ≈ ${expectedDuration}s (±${durationTolerance}s)`);
+  }
+
+  // Video track duration — checked separately and strictly.
+  // The container duration is the max of all track durations, so an AAC
+  // encoder's priming samples (which add ~113 ms of padding to the audio
+  // track and are not trimmed by an edit list) inflate it even though the
+  // exported media itself is frame-accurate.
+  if (expectedVideoDuration != null) {
+    const vDur = vStream ? parseFloat(vStream.duration) : NaN;
+    assert(Math.abs(vDur - expectedVideoDuration) < 0.05,
+      `Video duration ${isNaN(vDur) ? 'n/a' : vDur.toFixed(3)}s ≈ ${expectedVideoDuration}s (±0.05s)`);
   }
 
   // Full decode
