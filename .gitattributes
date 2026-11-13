@@ -1,0 +1,12 @@
+# Normalize line endings to LF in the repository and in the working tree.
+# Without this, files touched on Windows (or synced through Google Drive) show
+# up as fully rewritten in diffs even when their content is byte-identical.
+* text=auto eol=lf
+
+# Binary files must never be line-ending normalized.
+*.jpg binary
+*.png binary
+*.mp4 binary
+*.ico binary
+*.woff binary
+*.woff2 binary
